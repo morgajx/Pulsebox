@@ -9,6 +9,7 @@ import json
 import os
 import hashlib
 import queue
+import random
 import threading
 import tkinter as tk
 from tkinter import ttk
@@ -17,7 +18,39 @@ import urllib.parse
 from .theme import *
 from .widgets import ScrollableFrame
 
-RADIO_API  = "https://de1.api.radio-browser.info/json"
+RADIO_MIRRORS = [
+    "https://all.api.radio-browser.info/json",   # DNS round-robin over live servers
+    "https://de2.api.radio-browser.info/json",
+    "https://nl1.api.radio-browser.info/json",
+    "https://at1.api.radio-browser.info/json",
+    "https://de1.api.radio-browser.info/json",
+    "https://fi1.api.radio-browser.info/json",
+]
+RADIO_API  = RADIO_MIRRORS[0]
+_radio_ok  = None
+
+
+def _radio_get(path: str, timeout: int = 10):
+    """Try the Radio Browser mirror pool until one responds with 2xx."""
+    import requests
+    global _radio_ok
+    mirrors = list(RADIO_MIRRORS)
+    if _radio_ok and _radio_ok in mirrors:
+        mirrors.remove(_radio_ok); mirrors.insert(0, _radio_ok)
+    else:
+        random.shuffle(mirrors)
+    last_err = None
+    for base in mirrors:
+        try:
+            r = requests.get(f"{base}/{path}",
+                             headers={"User-Agent": "PulseBox/5.5"},
+                             timeout=timeout)
+            r.raise_for_status()
+            _radio_ok = base
+            return r
+        except Exception as e:
+            last_err = e
+    raise last_err or RuntimeError("no Radio Browser mirror reachable")
 CACHE_DIR  = os.path.expanduser("~/.pulsebox_radio_cache")
 # Station icon scales with screen resolution (like the album grid's CARD_W),
 # so the station cards grow on larger displays and the row fills.
@@ -126,11 +159,7 @@ def _fetch_stations(query: str = "", countrycode: str = "",
             params["name"] = query
         if countrycode:
             params["countrycode"] = countrycode
-        r = requests.get(
-            f"{RADIO_API}/stations/search?" + urllib.parse.urlencode(params),
-            headers={"User-Agent": "PulseBox/5.5"},
-            timeout=10)
-        r.raise_for_status()
+        r = _radio_get("stations/search?" + urllib.parse.urlencode(params))
         result = []
         for s in r.json():
             url = s.get("url_resolved") or s.get("url", "")
@@ -231,9 +260,7 @@ def _fetch_countries() -> list[dict]:
     """
     try:
         import requests
-        r = requests.get(f"{RADIO_API}/countries",
-                         headers={"User-Agent": "PulseBox/5.5"}, timeout=10)
-        r.raise_for_status()
+        r = _radio_get("countries")
         out = []
         # Radio Browser sometimes returns non-ISO placeholder codes (e.g. "XX"
         # for unknown), which have no flag — skip them.
