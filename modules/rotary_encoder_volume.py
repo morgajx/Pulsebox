@@ -43,6 +43,7 @@ DEFAULT_BTN_PIN    = 27    # push button (SW) — 0 to disable
 DEFAULT_STEP       = 2     # volume change per detent
 DEFAULT_BTN_ACTION = "mute"  # "mute" or "reset"
 DEFAULT_RESET_VOL  = 80
+DEFAULT_REVERSE    = False  # True = clockwise lowers volume
 
 
 # ---------------------------------------------------------------------------
@@ -167,30 +168,29 @@ class RotaryEncoderVolume(JukeboxModule):
     # Encoder callbacks — run in gpiozero background thread
     # ------------------------------------------------------------------
 
-    def _on_cw(self):
-        """Clockwise — volume up."""
+    def _bump(self, up: bool):
+        """Change volume one detent. 'up' is flipped when the knob is reversed."""
         if not self.app:
             return
+        if self.config.get("encoder_reverse", DEFAULT_REVERSE):
+            up = not up
         step = self.config.get("encoder_step", DEFAULT_STEP)
         vol  = self.app.player.get_volume()
-        new  = min(100, vol + step)
+        new  = min(100, vol + step) if up else max(0, vol - step)
         self.app.player.set_volume(new)
-        self._muted = False
-        if self.app:
-            self.app.root.after(0, lambda v=new: self._update_vol_ui(v))
+        if up:
+            self._muted = False
+        elif new == 0:
+            self._muted = True
+        self.app.root.after(0, lambda v=new: self._update_vol_ui(v))
+
+    def _on_cw(self):
+        """Clockwise."""
+        self._bump(True)
 
     def _on_ccw(self):
-        """Counter-clockwise — volume down."""
-        if not self.app:
-            return
-        step = self.config.get("encoder_step", DEFAULT_STEP)
-        vol  = self.app.player.get_volume()
-        new  = max(0, vol - step)
-        self.app.player.set_volume(new)
-        if new == 0:
-            self._muted = True
-        if self.app:
-            self.app.root.after(0, lambda v=new: self._update_vol_ui(v))
+        """Counter-clockwise."""
+        self._bump(False)
 
     def _on_button(self):
         """Button press — mute/unmute or reset volume."""
@@ -259,6 +259,7 @@ class RotaryEncoderVolume(JukeboxModule):
         self.config.set("encoder_btn",        int(self._btn_var.get()))
         self.config.set("encoder_step",       int(self._step_var.get()))
         self.config.set("encoder_btn_action", self._action_var.get())
+        self.config.set("encoder_reverse",    bool(self._reverse_var.get()))
         self.config.set("encoder_enabled",    True)
 
         threading.Thread(target=self._start_encoder, daemon=True).start()
@@ -362,6 +363,16 @@ class RotaryEncoderVolume(JukeboxModule):
         _spin(r4, self._step_var, 1, 10).pack(side="left", padx=(0, 8))
         tk.Label(r4, text="Volume change per detent (1-10)",
                  font=FONT_TINY, fg=TEXT_PRIMARY, bg=BG_PANEL).pack(side="left")
+
+        # ── Reverse direction ─────────────────────────────────────────
+        self._reverse_var = tk.BooleanVar(
+            value=self.config.get("encoder_reverse", DEFAULT_REVERSE))
+        r4b = _row("Direction:")
+        tk.Checkbutton(r4b, text="Reverse (enable if clockwise lowers the volume)",
+                       variable=self._reverse_var,
+                       font=FONT_SMALL, fg=TEXT_PRIMARY, bg=BG_PANEL,
+                       selectcolor=BG_CARD, activebackground=BG_PANEL,
+                       anchor="w").pack(side="left", padx=(0, 8))
 
         # ── Button action ─────────────────────────────────────────────
         r5 = _row("Button action:")
