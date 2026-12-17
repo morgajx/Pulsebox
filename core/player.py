@@ -90,8 +90,12 @@ def _amixer_set_scaled(card: str, ctl: str, vol: int) -> bool:
                            capture_output=True, timeout=5)
             return True
         db = 20.0 * math.log10(vol / 100.0)      # 100->0dB, 80->-1.9dB, 50->-6dB
-        r = subprocess.run(["amixer", "-c", card, "sset", ctl,
-                            f"{db:.1f}dB", "unmute"],
+        # "--" stops amixer parsing the negative dB value as a CLI option
+        # (without it, "-6.0dB" errors with "invalid option -- '6'" and we
+        # silently fall back to raw percent, which on a dB-linear control like
+        # the pcm512x 'Digital' maps 42% -> -60dB = effectively muted).
+        r = subprocess.run(["amixer", "-c", card, "sset", ctl, "unmute",
+                            "--", f"{db:.1f}dB"],
                            capture_output=True, timeout=5)
         if r.returncode == 0:
             return True
