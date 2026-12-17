@@ -5,3 +5,10 @@ venv/
 .env
 .env.*
 *.log
+
+# Build output (Nuitka) — rebuilt by build.sh, never committed to the repo
+dist/
+*.build/
+*.dist/
+*.onefile-build/
+nuitka-crash-report.xml
