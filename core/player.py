@@ -71,29 +71,35 @@ def _audio_card_present() -> bool:
         return True
 
 
+# Quietest audible point of the slider, in dB below full scale. The slider is
+# mapped linear-in-dB (equal travel = equal loudness change): 100 -> 0 dB (max),
+# 1 -> VOL_FLOOR_DB, 0 -> muted. An amplitude taper (20·log10) only reaches
+# -20 dB at 10%, which on a powerful amp (HiFiBerry AMP4 Pro) is still loud and
+# wastes most of the slider. Raise this toward 0 (e.g. -40) if mid settings feel
+# too quiet; lower it (e.g. -60) if the bottom of the slider is still too loud.
+VOL_FLOOR_DB = -50.0
+
+
 def _amixer_set_scaled(card: str, ctl: str, vol: int) -> bool:
     """
-    Set an ALSA control from a 0-100 slider value where the slider is a
-    percentage of maximum **amplitude** (dB = 20·log10(vol/100)). This is what
-    people expect from a volume control: 100% = full (0 dB), 80% = -1.9 dB
-    (loud), 50% = -6 dB (clearly audible), 25% = -12 dB. It keeps the whole
-    slider usable on the pcm512x 'Digital' control, whose raw-percent scale is
-    otherwise so wide that most of the slider is inaudible. Falls back to plain
-    percent if the control doesn't expose a dB scale.
+    Set an ALSA control from a 0-100 slider value using a linear-in-dB taper:
+    100 -> 0 dB (full), 50 -> -25 dB, 10 -> -45 dB, 1 -> ~floor, 0 -> muted.
+    Equal slider steps give an equal change in loudness, and the whole range is
+    usable on the pcm512x 'Digital' control (whose raw-percent scale spans ~100
+    dB, so raw 10% would be near-silent). The negative dB value is passed after
+    "--" because amixer otherwise treats "-25.0dB" as a CLI option and errors
+    ("invalid option -- '2'"), which would drop us onto the raw-percent path.
+    Falls back to plain percent only if the control exposes no dB scale.
     """
     import subprocess
-    import math
     card = card or "0"
     try:
         if vol <= 0:
             subprocess.run(["amixer", "-c", card, "sset", ctl, "mute"],
                            capture_output=True, timeout=5)
             return True
-        db = 20.0 * math.log10(vol / 100.0)      # 100->0dB, 80->-1.9dB, 50->-6dB
-        # "--" stops amixer parsing the negative dB value as a CLI option
-        # (without it, "-6.0dB" errors with "invalid option -- '6'" and we
-        # silently fall back to raw percent, which on a dB-linear control like
-        # the pcm512x 'Digital' maps 42% -> -60dB = effectively muted).
+        vol = min(100, vol)
+        db = VOL_FLOOR_DB * (1.0 - vol / 100.0)   # 100->0dB, 50->-25dB, 10->-45dB
         r = subprocess.run(["amixer", "-c", card, "sset", ctl, "unmute",
                             "--", f"{db:.1f}dB"],
                            capture_output=True, timeout=5)
