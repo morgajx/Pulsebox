@@ -908,10 +908,16 @@ if [[ "$AUTOSTART_CHOICE" != "3" ]] && command -v labwc >/dev/null 2>&1; then
 # PulseBox kiosk — drop the desktop wallpaper and panel so they don't composite
 # behind the fullscreen app and slow it down. Delete this file to restore the
 # normal Raspberry Pi desktop.
+#
+# The panel binary differs between Pi OS desktops: labwc/Wayland ships
+# wf-panel-pi, the LXDE session ships lxpanel-pi. Kill both so the kiosk is
+# clean whichever one this box runs (a layer-shell/strut panel stays ABOVE a
+# fullscreen window, so the app can't cover it — it has to be stopped).
 /usr/bin/kanshi &
 ( sleep 3
   pkill -f "lwrespawn.*wf-panel-pi"; pkill -f "lwrespawn.*pcmanfm-pi"
-  pkill -f wf-panel-pi; pkill -f pcmanfm
+  pkill -f "lwrespawn.*lxpanel"
+  pkill -f wf-panel-pi; pkill -f pcmanfm; pkill -f lxpanel
 ) &
 /usr/bin/lxsession-xdg-autostart
 LWEOF
