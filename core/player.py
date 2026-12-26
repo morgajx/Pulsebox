@@ -77,7 +77,7 @@ def _audio_card_present() -> bool:
 # -20 dB at 10%, which on a powerful amp (HiFiBerry AMP4 Pro) is still loud and
 # wastes most of the slider. Raise this toward 0 (e.g. -40) if mid settings feel
 # too quiet; lower it (e.g. -60) if the bottom of the slider is still too loud.
-VOL_FLOOR_DB = -50.0
+VOL_FLOOR_DB = -40.0
 
 
 def _amixer_set_scaled(card: str, ctl: str, vol: int) -> bool:
@@ -99,7 +99,7 @@ def _amixer_set_scaled(card: str, ctl: str, vol: int) -> bool:
                            capture_output=True, timeout=5)
             return True
         vol = min(100, vol)
-        db = VOL_FLOOR_DB * (1.0 - vol / 100.0)   # 100->0dB, 50->-25dB, 10->-45dB
+        db = VOL_FLOOR_DB * (1.0 - vol / 100.0)   # 100->0dB, 50->-20dB, 20->-32dB
         r = subprocess.run(["amixer", "-c", card, "sset", ctl, "unmute",
                             "--", f"{db:.1f}dB"],
                            capture_output=True, timeout=5)
