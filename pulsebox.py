@@ -145,44 +145,38 @@ class PulseBoxApp:
         self.root.bind("<Escape>", self._on_escape)
 
     def _enter_fullscreen(self):
-        """Go fullscreen with no window decorations.
+        """Go fullscreen while keeping the window MANAGED by the compositor.
 
-        Requesting _NET_WM_STATE_FULLSCREEN (attributes -fullscreen) is honoured
-        by some X11 window managers but not all: the Raspberry Pi 'rpd-x' session
-        leaves the title bar (min/max/close) on the window. So we also drop the
-        decorations with overrideredirect and size to the screen ourselves, and
-        re-assert both after the window has mapped, because some WMs re-decorate
-        on map.
+        We use the real fullscreen state (_NET_WM_STATE_FULLSCREEN via
+        attributes -fullscreen) and deliberately do NOT use overrideredirect:
+        an overrideredirect (unmanaged) window loses touch input under
+        labwc/XWayland on the Pi. labwc — like most compositors — draws no
+        decorations on a genuinely-fullscreen window, so the title bar goes away
+        once fullscreen actually takes effect. The earlier title bar was the
+        fullscreen state not being applied yet at window-build time, so we assert
+        it now and again once the window has mapped.
         """
         r = self.root
-        r.update_idletasks()
-        sw, sh = r.winfo_screenwidth(), r.winfo_screenheight()
-        try:
-            r.attributes("-fullscreen", True)
-        except Exception:
-            pass
-        r.overrideredirect(True)
-        r.geometry(f"{sw}x{sh}+0+0")
 
-        def _reassert():
+        def _go(_event=None):
             if not getattr(self, "_kiosk", False):
                 return
-            r.overrideredirect(True)
-            r.geometry(f"{sw}x{sh}+0+0")
             try:
                 r.attributes("-fullscreen", True)
             except Exception:
                 pass
-            r.lift()
-            r.focus_force()
 
-        r.after(200, _reassert)
+        r.update_idletasks()
+        _go()
+        # Re-assert after the window is actually mapped: labwc/XWayland applies
+        # the fullscreen state then, which is what removes the decoration.
+        r.after(300, _go)
+        r.bind("<Map>", _go, add="+")
 
     def _exit_fullscreen(self):
-        """Restore a normal, decorated window (used by Escape)."""
+        """Leave fullscreen back to a normal, resizable window (used by Escape)."""
         self._kiosk = False
         r = self.root
-        r.overrideredirect(False)
         try:
             r.attributes("-fullscreen", False)
         except Exception:
