@@ -125,8 +125,9 @@ class PulseBoxApp:
 
         # Make it feel like a kiosk if configured
         self._kiosk_hide_cursor = False
-        if self.config.get("kiosk_mode"):
-            self.root.attributes("-fullscreen", True)
+        self._kiosk = bool(self.config.get("kiosk_mode"))
+        if self._kiosk:
+            self._enter_fullscreen()
             # Touchscreen kiosk: there's no mouse, so hide the pointer. A
             # parked cursor otherwise sits over the app and touches land as
             # hover-at-the-cursor (pointer -> hand) instead of taps, which
@@ -142,6 +143,53 @@ class PulseBoxApp:
 
         # Bind Escape to exit fullscreen / quit kiosk
         self.root.bind("<Escape>", self._on_escape)
+
+    def _enter_fullscreen(self):
+        """Go fullscreen with no window decorations.
+
+        Requesting _NET_WM_STATE_FULLSCREEN (attributes -fullscreen) is honoured
+        by some X11 window managers but not all: the Raspberry Pi 'rpd-x' session
+        leaves the title bar (min/max/close) on the window. So we also drop the
+        decorations with overrideredirect and size to the screen ourselves, and
+        re-assert both after the window has mapped, because some WMs re-decorate
+        on map.
+        """
+        r = self.root
+        r.update_idletasks()
+        sw, sh = r.winfo_screenwidth(), r.winfo_screenheight()
+        try:
+            r.attributes("-fullscreen", True)
+        except Exception:
+            pass
+        r.overrideredirect(True)
+        r.geometry(f"{sw}x{sh}+0+0")
+
+        def _reassert():
+            if not getattr(self, "_kiosk", False):
+                return
+            r.overrideredirect(True)
+            r.geometry(f"{sw}x{sh}+0+0")
+            try:
+                r.attributes("-fullscreen", True)
+            except Exception:
+                pass
+            r.lift()
+            r.focus_force()
+
+        r.after(200, _reassert)
+
+    def _exit_fullscreen(self):
+        """Restore a normal, decorated window (used by Escape)."""
+        self._kiosk = False
+        r = self.root
+        r.overrideredirect(False)
+        try:
+            r.attributes("-fullscreen", False)
+        except Exception:
+            pass
+        sw, sh = r.winfo_screenwidth(), r.winfo_screenheight()
+        r.geometry(f"{int(sw * 0.9)}x{int(sh * 0.9)}+40+40")
+        r.resizable(True, True)
 
     # ------------------------------------------------------------------
     # UI Construction
@@ -496,8 +544,8 @@ class PulseBoxApp:
         self.modules.broadcast("queue_empty")
 
     def _on_escape(self, _event=None):
-        if self.root.attributes("-fullscreen"):
-            self.root.attributes("-fullscreen", False)
+        if getattr(self, "_kiosk", False) or self.root.attributes("-fullscreen"):
+            self._exit_fullscreen()
 
     def _on_close(self):
         self.player.shutdown()
