@@ -145,16 +145,18 @@ class PulseBoxApp:
         self.root.bind("<Escape>", self._on_escape)
 
     def _enter_fullscreen(self):
-        """Go fullscreen while keeping the window MANAGED by the compositor.
+        """Fill the screen, undecorated, while keeping the window MANAGED.
 
-        We use the real fullscreen state (_NET_WM_STATE_FULLSCREEN via
-        attributes -fullscreen) and deliberately do NOT use overrideredirect:
-        an overrideredirect (unmanaged) window loses touch input under
-        labwc/XWayland on the Pi. labwc — like most compositors — draws no
-        decorations on a genuinely-fullscreen window, so the title bar goes away
-        once fullscreen actually takes effect. The earlier title bar was the
-        fullscreen state not being applied yet at window-build time, so we assert
-        it now and again once the window has mapped.
+        Two things are needed and they are separate:
+          * -fullscreen (_NET_WM_STATE_FULLSCREEN) makes labwc drop the title
+            bar, and
+          * an explicit screen-sized geometry actually resizes the window --
+            labwc/XWayland does not reliably resize this Tk window from the
+            fullscreen state alone, so without it the window stays at its
+            default ~90%% size with empty space around it.
+        We do NOT use overrideredirect: an unmanaged window loses touch input
+        under labwc/XWayland on the Pi. Both are re-asserted once the window has
+        mapped, since the state/size apply properly then.
         """
         r = self.root
 
@@ -165,11 +167,13 @@ class PulseBoxApp:
                 r.attributes("-fullscreen", True)
             except Exception:
                 pass
+            sw, sh = r.winfo_screenwidth(), r.winfo_screenheight()
+            r.geometry(f"{sw}x{sh}+0+0")
 
         r.update_idletasks()
         _go()
         # Re-assert after the window is actually mapped: labwc/XWayland applies
-        # the fullscreen state then, which is what removes the decoration.
+        # the fullscreen state and size then.
         r.after(300, _go)
         r.bind("<Map>", _go, add="+")
 
